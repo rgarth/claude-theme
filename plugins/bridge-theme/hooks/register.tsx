@@ -70,10 +70,12 @@ export const register: Register = (on, options) => {
     const { Box, Button, Svg, Text } = $.ui.resolve(e)
     const isRed = isRedAlert()
     const isLowPower = flag('isLowPower')
+    const palette = isRed ? PALETTES.red : PALETTES.pastel
     return (
       <Box flexDirection="row" alignItems="center">
+        <Text color={palette.o} weight="bold">NCC-1701 </Text>
         <Box flexGrow={1}>
-          <Svg source={band((isRed ? PALETTES.red : PALETTES.pastel).o)} alt="A console rail fading out to the right" height={BAND_HEIGHT} />
+          <Svg source={band(palette.o)} alt="A console rail fading out to the right" height={BAND_HEIGHT} />
         </Box>
         <Button key="red-alert" plain dimColor={!isRed} onPress={() => setRedAlert($, !isRed)}>
           {isRed ? '▲ STAND DOWN' : '▲ RED ALERT'}

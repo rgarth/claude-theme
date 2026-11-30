@@ -144,7 +144,6 @@ text { font-family: 'Swiss 911 Ultra Compressed BT', 'Swiss911 UCm BT', 'Swiss 9
 @keyframes wave2 { 0%, 100% { transform: scaleY(0.4); } 25% { transform: scaleY(0.85); } 60% { transform: scaleY(0.6); } 85% { transform: scaleY(1); } }
 @keyframes wave3 { 0%, 100% { transform: scaleY(0.6); } 40% { transform: scaleY(0.2); } 70% { transform: scaleY(0.95); } }
 .lbl { fill: #000000; font-size: 18px; letter-spacing: 1px; text-anchor: end; }
-.head { fill: ${C.o}; font-size: 30px; letter-spacing: 2px; }
 .sub { fill: ${C.o}; font-size: 17px; letter-spacing: 1.5px; }
 .blink { animation: blink 8s steps(1) calc(-3s - var(--t) * 1s) infinite; }
 @keyframes blink { 0%, 60% { opacity: 1; } 61%, 100% { opacity: 0.35; } }
@@ -175,7 +174,6 @@ ${label(-midBottom - G - 7, 'POWER')}
 ${label(Y + CH - 7, 'BRIDGE')}
 ${top.labels.map(([far, , w]) => label(far - 7, w)).join('')}
 <svg x="0" y="${FRAME_END / 2}%" width="1" height="1" overflow="visible">${label((midTop - midBottom - G) / 2 - 7, 'SYSTEMS')}</svg>
-<text class="head" x="${X + V + r + 8}" y="${Y + A + 36}">NCC-1701</text>
 <!-- right side: rails, clocks, on-call, sensor dial, bar graph -->
 <svg x="100%" y="0" width="1" height="1" overflow="visible">
 ${railRight(Y, A, [[186, C.o]])}
