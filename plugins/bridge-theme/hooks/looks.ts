@@ -58,10 +58,13 @@ const block = (backgroundColor: `#${string}`): ThemeMessageRule => ({
   shadow: 'none',
 })
 
-// Claude's reply: black, framed by a small elbow that sweeps from a 4-point bar
-// down the left edge into a 16-point arm along the top.
+// Claude's reply: framed by a small elbow that sweeps from a 4-point bar down
+// the left edge into a 16-point arm along the top. Nothing is drawn behind the
+// elbow, so the star-field shows through; the words keep a translucent black
+// ground, as the app draws a styled row over the backdrop only when its words
+// stay readable whatever lies behind them.
 const sideBar = (color: `#${string}`): ThemeMessageRule => ({
-  backgroundColor: '#000000',
+  backgroundColor: '#000000b3',
   shadow: 'none',
   paddingTop: 30,
   paddingBottom: 10,
@@ -72,7 +75,6 @@ const sideBar = (color: `#${string}`): ThemeMessageRule => ({
       viewBox: 72,
       slice: 30,
       paths: [
-        { d: 'M0 0H72V72H0Z', color: '#000000' },
         { d: 'M0 20A20 20 0 0 1 20 0H72V16H16A12 12 0 0 0 4 28V72H0Z', color },
       ],
     },
