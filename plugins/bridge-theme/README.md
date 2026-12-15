@@ -31,13 +31,15 @@ The right-hand column can show the primary and secondary on-call and any open hi
 
 It's off until you give it schedule IDs. If you don't use PagerDuty, do nothing: the panel stays hidden and nothing is called.
 
-To turn it on, add the PagerDuty MCP server to Claude Code, then add this to `~/.claude/settings.json`:
+To turn it on:
+
+1. **Connect PagerDuty with OAuth.** Add the PagerDuty connector in claude.ai's connector settings and sign in. `/mcp` then lists it as `claude.ai PagerDuty`. Don't paste a PagerDuty API token into an MCP server's config: it sits there in plain text and never expires.
+2. **Add your schedule IDs** to `~/.claude/settings.json`:
 
 ```json
 "pluginConfigs": {
   "bridge-theme": {
     "options": {
-      "pagerdutyServer": "pagerduty",
       "primarySchedule": "P1ABCDE",
       "secondarySchedule": "P2FGHIJ",
       "incidentScope": "teams"
@@ -46,11 +48,13 @@ To turn it on, add the PagerDuty MCP server to Claude Code, then add this to `~/
 }
 ```
 
-- **`pagerdutyServer`** is the MCP server's name, as `claude mcp list` shows it.
 - **`primarySchedule` and `secondarySchedule`** are the schedule IDs, which are in each schedule's PagerDuty URL.
 - **`incidentScope`** is `teams`, `all` or `assigned`.
+- **`pagerdutyServer`** is only needed if your PagerDuty server has another name. Set it to the name `/mcp` shows; the default is `claude.ai PagerDuty`.
 
 If you load the plugin from a folder, the key is `bridge-theme@inline`. On-call is checked every 15 minutes and incidents every 5.
+
+The panel needs read access to schedules and incidents only. The end of a shift is shown when it's within the next 24 hours.
 
 ## Editing the backdrop
 

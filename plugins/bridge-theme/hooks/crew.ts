@@ -35,7 +35,7 @@ const readings: Readings = { onCall: ACQUIRING, escalations: ACQUIRING }
 export function crewConfig(option: (key: string, fallback?: string) => string): PagerDutyConfig | null {
   const scope = option('incidentScope', 'teams')
   const pd: PagerDutyConfig = {
-    server: option('pagerdutyServer', 'pagerduty'),
+    server: option('pagerdutyServer', 'claude.ai PagerDuty'),
     primarySchedule: option('primarySchedule'),
     secondarySchedule: option('secondarySchedule'),
     incidentScope: scope === 'all' || scope === 'assigned' ? scope : 'teams',
@@ -78,7 +78,7 @@ export function startCrew($: EngineInterface, pd: PagerDutyConfig): void {
   }
 }
 
-const who = (label: string, o?: OnCall) => `${label}: ${o ? `${o.name} until ${o.until} UTC` : 'none found'}`
+const who = (label: string, o?: OnCall) => `${label}: ${o ? o.name + (o.until ? ` until ${o.until} UTC` : '') : 'none found'}`
 
 // What /bridge-crew says about what came back.
 function report(): string {

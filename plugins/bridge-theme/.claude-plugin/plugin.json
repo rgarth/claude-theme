@@ -1,6 +1,6 @@
 {
   "name": "bridge-theme",
-  "version": "0.11.7",
+  "version": "0.12.0",
   "description": "A sci-fi starship console theme: pitch black, flat pastel frames, a star-field you fly through, world clocks",
   "author": {
     "name": "Rob Garth"
@@ -16,8 +16,8 @@
     "pagerdutyServer": {
       "type": "string",
       "title": "PagerDuty MCP server",
-      "description": "The name of your PagerDuty MCP server, as `claude mcp list` shows it.",
-      "default": "pagerduty"
+      "description": "The name of your PagerDuty MCP server, as /mcp lists it. The default is the claude.ai PagerDuty connector, which signs in with OAuth.",
+      "default": "claude.ai PagerDuty"
     },
     "primarySchedule": {
       "type": "string",
