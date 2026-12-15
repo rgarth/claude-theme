@@ -1,58 +1,76 @@
 import { expect, test } from 'claude-code/testing'
 
-import { stubEngine } from './test-engine'
+import { rotaReply, stubEngine, toolReply } from './test-engine'
 
-const OPTIONS = { pagerdutyServer: 'pagerduty', primarySchedule: 'PRIMARY', secondarySchedule: 'SECONDARY', incidentScope: 'teams' }
+const OPTIONS = { primarySchedule: 'PRIMARY', secondarySchedule: 'SECONDARY' }
+const SERVER = 'claude.ai PagerDuty' // plugin.json's default
 const NAMES: Record<string, string> = { PRIMARY: 'Ada Lovelace', SECONDARY: 'Grace Hopper' }
-const answer = (json: unknown) => ({ value: { content: [{ type: 'text' as const, text: JSON.stringify(json) }], isError: false } })
-// A schedule with one shift, 09:00 to 17:00, around the stub clock's 10:00.
-const rota = (schedule: string) =>
-  answer({ id: schedule, final_schedule: { rendered_schedule_entries: [{ user: { summary: NAMES[schedule] }, start: '2026-11-24T10:00:00Z', end: '2026-11-24T17:00:00Z' }] } })
+const BRIDGE_CREW = { command: 'bridge-crew', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as const
+
+const connected = { value: { isConnected: true as const, server: SERVER } }
+const refused = (reason: 'unlisted' | 'auth', message: string) => ({ value: { isConnected: false as const, reason, message } })
+// A schedule with one shift, to 17:00, running at the stub clock's 10:00.
+const rota = (args: Record<string, unknown>) => {
+  const schedule = String((args.request as { schedule_id?: string }).schedule_id)
+  return { value: rotaReply([NAMES[schedule] ?? '', '2026-11-24T10:00:00Z', '2026-11-24T17:00:00Z']) }
+}
+const incidents = (...numbers: number[]) => ({
+  value: toolReply({ response: numbers.map(n => ({ incident_number: n, status: 'triggered', service: { summary: 'Warp core' } })) }),
+})
+// The command's 7-second limit never runs out; shorter waits pass at once.
+const waitsPassAtOnce = (_: unknown, e: { ms: number }) => (e.ms >= 7_000 ? new Promise<never>(() => {}) : { value: undefined })
 
 test('on-call names survive the incident lookup finishing second', { options: OPTIONS }, async ($, on) => {
   stubEngine(on)
-  on('clock.sleep', () => new Promise(() => {})) // the command's 7-second limit never runs out here
+  on('clock.sleep', waitsPassAtOnce)
+  on('mcp.connect', () => connected)
 
   // Answer both schedules first and the incidents just after them: the order
   // that used to lose the names.
   let onCallAnswered!: () => void
   const onCallDone = new Promise<void>(resolve => (onCallAnswered = resolve))
+  const asked = new Set<string>()
   on('mcp.call', async (_, e) => {
+    asked.add(e.server)
     if (e.tool === 'browse_schedules') {
-      const schedule = String((e.args.request as { schedule_id?: string }).schedule_id)
-      if (schedule === 'SECONDARY') onCallAnswered()
-      return rota(schedule)
+      if (JSON.stringify(e.args).includes('SECONDARY')) onCallAnswered()
+      return rota(e.args)
     }
     await onCallDone
     await Promise.resolve()
-    return answer({ response: [{ incident_number: 7, status: 'triggered', service: { summary: 'Warp core' } }] })
+    return incidents(7)
   })
 
-  const typed = { command: 'bridge-crew', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as const
-  const { text } = await $.command.run(typed)
+  const { text } = await $.command.run(BRIDGE_CREW)
   expect(text).toContain('Primary: ADA L. until 17:00 UTC')
   expect(text).toContain('Secondary: GRACE H. until 17:00 UTC')
   expect(text).toContain('Open high-urgency escalations: 1')
+  expect([...asked]).toEqual([SERVER])
 })
 
-test('/bridge-crew waits for a server that is still connecting', { options: OPTIONS }, async ($, on) => {
+test('/bridge-crew waits for a server that is still joining the session', { options: OPTIONS }, async ($, on) => {
   stubEngine(on)
-  // The 7-second limit never runs out; the 1-second waits between tries pass at once.
-  on('clock.sleep', (_, e) => (e.ms >= 7_000 ? new Promise(() => {}) : { value: undefined }))
+  on('clock.sleep', waitsPassAtOnce)
+  let asks = 0
+  on('mcp.connect', () => ((asks += 1) <= 2 ? refused('unlisted', 'No server of that name.') : connected))
+  on('mcp.call', (_, e) => (e.tool === 'browse_schedules' ? rota(e.args) : incidents()))
 
-  let calls = 0
-  on('mcp.call', (_, e) => {
-    calls += 1
-    // The first round of three lookups finds no server yet. A test hook can't
-    // make $.mcp.call reject with the engine's own words, so they arrive as a
-    // tool error, which the mod reads the same way.
-    if (calls <= 3) return { value: { content: [{ type: 'text' as const, text: 'no connected MCP tool "x"' }], isError: true } }
-    if (e.tool === 'browse_schedules') return rota(String((e.args.request as { schedule_id?: string }).schedule_id))
-    return answer({ response: [] })
-  })
-
-  const typed = { command: 'bridge-crew', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as const
-  const { text } = await $.command.run(typed)
+  const { text } = await $.command.run(BRIDGE_CREW)
   expect(text).toContain('Primary: ADA L. until 17:00 UTC')
   expect(text).toContain('Open high-urgency escalations: 0')
+})
+
+test('/bridge-crew says why at once when the server needs a sign-in, and looks nothing up', { options: OPTIONS }, async ($, on) => {
+  stubEngine(on)
+  on('clock.sleep', () => new Promise<never>(() => {})) // any wait would hang the test
+  on('mcp.connect', () => refused('auth', 'Run /mcp to sign in.'))
+  let lookups = 0
+  on('mcp.call', () => {
+    lookups += 1
+    return incidents()
+  })
+
+  const { text } = await $.command.run(BRIDGE_CREW)
+  expect(text).toBe("PagerDuty isn't connected. Run /mcp to sign in.")
+  expect(lookups).toBe(0)
 })

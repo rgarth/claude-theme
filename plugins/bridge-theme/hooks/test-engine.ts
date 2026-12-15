@@ -33,3 +33,10 @@ export function stubEngine(on: On) {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   return seen
 }
+
+// What an MCP tool answers with: one text block holding JSON.
+export const toolReply = (json: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(json) }], isError: false })
+
+// What PagerDuty's `browse_schedules` `get` answers: the schedule with its final rota.
+export const rotaReply = (...shifts: [name: string, start: string, end: string][]) =>
+  toolReply({ final_schedule: { rendered_schedule_entries: shifts.map(([summary, start, end]) => ({ user: { summary }, start, end })) } })

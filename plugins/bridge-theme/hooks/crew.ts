@@ -20,22 +20,21 @@ const PARTS: readonly Part[] = ['onCall', 'escalations']
 const EVERY: Record<Part, number> = { onCall: 15 * 60_000, escalations: 5 * 60_000 } // on-call (overrides included) changes rarely
 const WHAT: Record<Part, string> = { onCall: 'on-call', escalations: 'incident' }
 
-// The PagerDuty server starts with the session and takes a few seconds to
-// connect; until it does, a call finds no tool. That isn't a failure: stay on
-// ACQUIRING and try again shortly, for up to four minutes.
-const RETRY_EVERY = 15_000
-const RETRIES = 16
-const isStillConnecting = (error: unknown) => String(error).includes('no connected MCP tool')
+// A server joins the session a moment after it starts, and until it has the
+// engine doesn't list it. A lookup gives it this long: at session start, and
+// within the 10 seconds a command has to answer in.
+const PATIENCE = { sessionStart: 4 * 60_000, command: 5_000 }
+const ASK_AGAIN_EVERY = 1_000
 
 // Each lookup has its own slot, so one finishing never touches the other's.
 const readings: Readings = { onCall: ACQUIRING, escalations: ACQUIRING }
 
-// The panel's config from the mod's options, or null when no schedule is set
-// (then there is no panel and nothing is called).
+// The panel's config from the mod's options, whose defaults are plugin.json's,
+// or null when no schedule is set (then there is no panel and nothing is called).
 export function crewConfig(option: (key: string, fallback?: string) => string): PagerDutyConfig | null {
-  const scope = option('incidentScope', 'teams')
+  const scope = option('incidentScope')
   const pd: PagerDutyConfig = {
-    server: option('pagerdutyServer', 'claude.ai PagerDuty'),
+    server: option('pagerdutyServer'),
     primarySchedule: option('primarySchedule'),
     secondarySchedule: option('secondarySchedule'),
     incidentScope: scope === 'all' || scope === 'assigned' ? scope : 'teams',
@@ -55,27 +54,40 @@ async function fetchInto($: EngineInterface, pd: PagerDutyConfig, part: Part): P
   else readings.escalations = { status: 'ok', value: await fetchEscalations(call, pd) }
 }
 
-// Failures stay out of the chat: the panel shows NO SIGNAL / NOT CONNECTED,
-// and /bridge-crew gives the details.
-async function read($: EngineInterface, pd: PagerDutyConfig, part: Part, retry = true, attempt = 0): Promise<void> {
-  try {
-    await fetchInto($, pd, part)
-  } catch (error) {
-    if (retry && isStillConnecting(error) && attempt < RETRIES) {
-      $.clock.after(RETRY_EVERY, () => void read($, pd, part, true, attempt + 1))
-      return
-    }
-    readings[part] = { status: 'failed', message: String(error).slice(0, 300) }
+// How the server's connection stands, asked again while it may still be
+// joining the session and `patience` ms haven't passed. Signed out or switched
+// off is an answer already.
+async function connectionTo($: EngineInterface, server: string, patience: number) {
+  for (let waited = 0; ; waited += ASK_AGAIN_EVERY) {
+    const link = await $.mcp.connect(server)
+    const mayStillJoin = !link.isConnected && (link.reason === 'unlisted' || link.reason === 'failed')
+    if (!mayStillJoin || waited >= patience) return link
+    await $.clock.sleep(ASK_AGAIN_EVERY)
   }
-  $.ui.invalidate('ui.render')
 }
 
-// Reads both now and then on their own schedules, skipping while the panel is off.
+// Looks `parts` up and stores what came back, each as soon as it answers.
+// Failures stay out of the chat: the panel shows NOT CONNECTED / NO SIGNAL,
+// and /bridge-crew gives the details.
+async function read($: EngineInterface, pd: PagerDutyConfig, parts: readonly Part[], patience = 0): Promise<void> {
+  const link = await connectionTo($, pd.server, patience)
+  await Promise.all(
+    parts.map(async part => {
+      try {
+        if (link.isConnected) await fetchInto($, pd, part)
+        else readings[part] = { status: 'offline', message: link.message }
+      } catch (error) {
+        readings[part] = { status: 'failed', message: String(error).slice(0, 300) }
+      }
+      $.ui.invalidate('ui.render')
+    }),
+  )
+}
+
+// Reads both now and then each on its own schedule, skipping while the panel is off.
 export function startCrew($: EngineInterface, pd: PagerDutyConfig): void {
-  for (const part of PARTS) {
-    if (!flag('isOnCallOff')) void read($, pd, part)
-    $.clock.every(EVERY[part], () => void (flag('isOnCallOff') || read($, pd, part)))
-  }
+  if (!flag('isOnCallOff')) void read($, pd, PARTS, PATIENCE.sessionStart)
+  for (const part of PARTS) $.clock.every(EVERY[part], () => void (flag('isOnCallOff') || read($, pd, [part])))
 }
 
 const who = (label: string, o?: OnCall) => `${label}: ${o ? o.name + (o.until ? ` until ${o.until} UTC` : '') : 'none found'}`
@@ -83,8 +95,11 @@ const who = (label: string, o?: OnCall) => `${label}: ${o ? o.name + (o.until ? 
 // What /bridge-crew says about what came back.
 function report(): string {
   const { onCall, escalations } = readings
-  const unanswered = (part: Part, r: { status: 'acquiring' } | { status: 'failed'; message: string }) =>
-    r.status === 'failed' ? `The ${WHAT[part]} lookup failed: ${r.message}` : `The ${WHAT[part]} lookup hasn't answered yet.`
+  for (const reading of [onCall, escalations]) {
+    if (reading.status === 'offline') return `PagerDuty isn't connected. ${reading.message}`
+  }
+  const unanswered = (part: Part, r: Exclude<Readings[Part], { status: 'ok' }>) =>
+    r.status === 'acquiring' ? `The ${WHAT[part]} lookup hasn't answered yet.` : `The ${WHAT[part]} lookup failed: ${r.message}`
   return [
     onCall.status === 'ok' ? `${who('Primary', onCall.value.primary)}; ${who('Secondary', onCall.value.secondary)}` : unanswered('onCall', onCall),
     escalations.status === 'ok' ? `Open high-urgency escalations: ${escalations.value.length}` : unanswered('escalations', escalations),
@@ -103,30 +118,8 @@ async function bridgeCrew($: EngineInterface, pd: PagerDutyConfig | null, args: 
   if (pd === null) return { text: 'The ON CALL panel needs PagerDuty schedule IDs: see "PagerDuty" in the bridge-theme README.' }
   if (flag('isOnCallOff')) return { text: 'The ON CALL panel is off. "/bridge-crew on" brings it back.' }
 
-  // A command must answer within 10 seconds: give the lookups 7. In a session's
-  // first seconds the server is still connecting, so ask again each second
-  // until it answers or the time is up.
-  const isConnecting = () =>
-    PARTS.some(part => {
-      const r = readings[part]
-      return r.status === 'failed' && isStillConnecting(r.message)
-    })
-  let isTimeUp = false
-  const ask = async () => {
-    for (;;) {
-      await Promise.all(PARTS.map(part => read($, pd, part, false)))
-      if (isTimeUp || !isConnecting()) return
-      await $.clock.sleep(1_000)
-    }
-  }
-  await Promise.race([ask(), $.clock.sleep(7_000)])
-  isTimeUp = true
-  if (isConnecting()) {
-    for (const part of PARTS) void read($, pd, part)
-    return {
-      text: `The "${pd.server}" MCP server isn't connected in this session. If you added it after this session started, start a new session; otherwise it's still connecting, and the panel will keep trying for four minutes.`,
-    }
-  }
+  // A command must answer within 10 seconds: say where things stand after 7.
+  await Promise.race([read($, pd, PARTS, PATIENCE.command), $.clock.sleep(7_000)])
   return { text: report() }
 }
 

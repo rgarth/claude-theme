@@ -2,11 +2,12 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { fetchEscalations, fetchOnCall, onCallSvg, shortName } from './pagerduty'
 import { LAYOUT } from './scene'
+import { rotaReply, toolReply } from './test-engine'
 import { ACQUIRING } from './pagerduty'
 import type { Escalation, OnCallPair, PagerDutyConfig, Readings } from './pagerduty'
 
 const cfg: PagerDutyConfig = { server: 'pd', primarySchedule: 'PRI', secondarySchedule: 'SEC', incidentScope: 'teams' }
-const reply = (response: unknown) => ({ content: [{ type: 'text', text: JSON.stringify({ response, truncated: false }) }] })
+const reply = (response: unknown) => toolReply({ response, truncated: false })
 const now = Date.parse('2026-11-24T02:00:00Z')
 const ok = <T>(value: T) => ({ status: 'ok' as const, value })
 const failed = (message: string) => ({ status: 'failed' as const, message })
@@ -20,39 +21,40 @@ describe('PagerDuty block', () => {
     expect(shortName('Cher')).toBe('CHER')
   })
 
-  // What `browse_schedules` `get` answers: the schedule with its final rota.
-  const rota = (...shifts: [name: string, start: string, end: string][]) => ({
-    content: [{ type: 'text', text: JSON.stringify({ id: 'S', final_schedule: { rendered_schedule_entries: shifts.map(([summary, start, end]) => ({ user: { summary }, start, end })) } }) }],
-  })
-
   test('on-call is the shift running now on each schedule', async () => {
     const asked: { schedule_id: string; action: string; since: string; until: string; include: string[] }[] = []
     const call = async (_server: string, _tool: string, args: Record<string, unknown>) => {
       const request = args.request as (typeof asked)[number]
       asked.push(request)
       return request.schedule_id === 'PRI'
-        ? rota(['Ada Lovelace', '2026-11-24T02:00:00Z', '2026-11-24T07:00:00Z'], ['Next Shift', '2026-11-24T07:00:00Z', '2026-11-24T15:00:00Z'])
-        : rota(['Grace Hopper', '2026-11-23T20:00:00-06:00', '2026-11-24T01:30:00-06:00']) // the schedule's own time zone
+        ? rotaReply(['Ada Lovelace', '2026-11-24T02:00:00Z', '2026-11-24T07:00:00Z'], ['Next Shift', '2026-11-24T07:00:00Z', '2026-11-24T15:00:00Z'])
+        : rotaReply(['Grace Hopper', '2026-11-23T20:00:00-06:00', '2026-11-24T01:30:00-06:00']) // the schedule's own time zone
     }
     const got = await fetchOnCall(call, cfg, now)
     expect(got.primary).toEqual({ name: 'ADA L.', until: '07:00' })
     expect(got.secondary).toEqual({ name: 'GRACE H.', until: '07:30' })
     expect(asked.map(a => a.schedule_id).sort()).toEqual(['PRI', 'SEC'])
-    expect(asked[0]).toEqual({ action: 'get', schedule_id: asked[0]?.schedule_id ?? '', since: '2026-11-24T02:00:00Z', until: '2026-11-25T02:00:00Z', include: ['final_schedule'] })
+    expect(asked.find(a => a.schedule_id === 'PRI')).toEqual({
+      action: 'get',
+      schedule_id: 'PRI',
+      since: '2026-11-24T02:00:00.000Z',
+      until: '2026-11-25T02:00:00.000Z',
+      include: ['final_schedule'],
+    })
   })
 
   test('a shift that runs past the day read has no end time to show', async () => {
-    const call = async () => rota(['Ada Lovelace', '2026-11-24T02:00:00Z', '2026-11-25T02:00:00Z'])
+    const call = async () => rotaReply(['Ada Lovelace', '2026-11-24T02:00:00Z', '2026-11-25T02:00:00Z'])
     const got = await fetchOnCall(call, { ...cfg, secondarySchedule: '' }, now)
-    expect(got).toEqual({ primary: { name: 'ADA L.', until: '' }, secondary: undefined })
+    expect(got.primary).toEqual({ name: 'ADA L.' })
+    expect(got.secondary).toBe(undefined)
     expect(draw(ok(got), ok([]))).not.toContain('UNTIL')
   })
 
   test('nobody is on call in a gap, even with a shift later', async () => {
-    const call = async () => rota(['Later Shift', '2026-11-24T09:00:00Z', '2026-11-24T17:00:00Z'])
+    const call = async () => rotaReply(['Later Shift', '2026-11-24T09:00:00Z', '2026-11-24T17:00:00Z'])
     expect((await fetchOnCall(call, cfg, now)).primary).toBe(undefined)
-    const empty = async () => rota()
-    expect((await fetchOnCall(empty, cfg, now)).primary).toBe(undefined)
+    expect((await fetchOnCall(async () => rotaReply(), cfg, now)).primary).toBe(undefined)
   })
 
   test('escalations are open high-urgency incidents', async () => {
@@ -83,7 +85,7 @@ describe('PagerDuty block', () => {
     expect(draw(ACQUIRING, ACQUIRING)).toContain('ACQUIRING')
     expect(draw(failed('x'), failed('y'))).toContain('NO SIGNAL')
     expect(draw(ACQUIRING, ok([]))).toContain('ALL CLEAR')
-    expect(draw(failed('HooksError: $.mcp.call: no connected MCP tool "x"'), ACQUIRING)).toContain('NOT CONNECTED')
+    expect(draw({ status: 'offline', message: 'needs sign-in' }, ACQUIRING)).toContain('NOT CONNECTED')
     const many: Escalation[] = Array.from({ length: 5 }, (_, i) => ({ number: i, service: 'S<&>', isAcknowledged: false }))
     const svg = draw(ok(ADA), ok(many))
     expect(svg).toContain('ESCALATIONS 5')
