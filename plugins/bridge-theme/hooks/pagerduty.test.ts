@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { fetchEscalations, fetchOnCall, onCallSvg, shortName } from './pagerduty'
+import { fetchEscalations, fetchOnCall, incidentUrl, onCallSvg, shortName } from './pagerduty'
 import { LAYOUT } from './scene'
-import { rotaReply, toolReply } from './test-engine'
+import { SITE, rotaReply, toolReply } from './test-engine'
 import { ACQUIRING } from './pagerduty'
 import type { Escalation, OnCallPair, PagerDutyConfig, Readings } from './pagerduty'
 
@@ -62,16 +62,25 @@ describe('PagerDuty block', () => {
     const call = async (_s: string, _t: string, a: Record<string, unknown>) => {
       args = a
       return reply([
-        { incident_number: 101, status: 'triggered', service: { summary: 'Payments API' } },
-        { incident_number: 102, status: 'acknowledged', service: { summary: 'Search' } },
+        { id: 'Q101', incident_number: 101, status: 'triggered', service: { summary: 'Payments API' } },
+        { id: 'Q102', incident_number: 102, status: 'acknowledged', service: { summary: 'Search' } },
       ])
     }
     const got = await fetchEscalations(call, cfg)
     expect(got).toEqual([
-      { number: 101, service: 'PAYMENTS API', isAcknowledged: false },
-      { number: 102, service: 'SEARCH', isAcknowledged: true },
+      { id: 'Q101', number: 101, service: 'PAYMENTS API', isAcknowledged: false },
+      { id: 'Q102', number: 102, service: 'SEARCH', isAcknowledged: true },
     ])
     expect(JSON.stringify(args)).toContain('"urgencies":["high"]')
+  })
+
+  test("the account's web address comes from a schedule's own link, and only a PagerDuty one", async () => {
+    expect((await fetchOnCall(async () => rotaReply(), cfg, now)).site).toBe(SITE) // with nobody on call, too
+    expect(incidentUrl(SITE, 'Q101')).toBe(`${SITE}/incidents/Q101`)
+    expect(incidentUrl(SITE)).toBe(`${SITE}/incidents`)
+    for (const html_url of ['https://pagerduty.com.example.org/schedules/P1', 'http://starfleet.pagerduty.com/schedules/P1', undefined]) {
+      expect((await fetchOnCall(async () => toolReply({ html_url }), cfg, now)).site).toBe(undefined)
+    }
   })
 
   test('a tool error is thrown, not drawn as data', async () => {
@@ -86,7 +95,7 @@ describe('PagerDuty block', () => {
     expect(draw(failed('x'), failed('y'))).toContain('NO SIGNAL')
     expect(draw(ACQUIRING, ok([]))).toContain('ALL CLEAR')
     expect(draw({ status: 'offline', message: 'needs sign-in' }, ACQUIRING)).toContain('NOT CONNECTED')
-    const many: Escalation[] = Array.from({ length: 5 }, (_, i) => ({ number: i, service: 'S<&>', isAcknowledged: false }))
+    const many: Escalation[] = Array.from({ length: 5 }, (_, i) => ({ id: `Q${i}`, number: i, service: 'S<&>', isAcknowledged: false }))
     const svg = draw(ok(ADA), ok(many))
     expect(svg).toContain('ESCALATIONS 5')
     expect(svg).toContain('+3 MORE')
@@ -102,7 +111,7 @@ describe('PagerDuty block', () => {
   })
 
   test('the tallest ON CALL block fits in the room the scene leaves for it', async () => {
-    const many: Escalation[] = Array.from({ length: 9 }, (_, i) => ({ number: i, service: 'SERVICE', isAcknowledged: i % 2 === 0 }))
+    const many: Escalation[] = Array.from({ length: 9 }, (_, i) => ({ id: `Q${i}`, number: i, service: 'SERVICE', isAcknowledged: i % 2 === 0 }))
     const tallest = draw(ok({ primary: { name: 'A', until: '07:00' }, secondary: { name: 'B', until: '07:00' } }), ok(many))
     const bottom = Math.max(...[...tallest.matchAll(/ y="(\d+)"/g)].map(m => Number(m[1])))
     expect(bottom + 24).toBeLessThanOrEqual(LAYOUT.onCallHeight) // 24: room above the next heading

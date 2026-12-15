@@ -1,20 +1,22 @@
-// Switches the person flips that are kept between sessions in the mod's store.
+// Switches the person flips that are kept between sessions in the mod's store:
+// low power, and which of the right column's blocks are drawn.
 // Read with flag(); change only with setFlag(), which also redraws and saves.
 
 import type { EngineInterface } from 'claude-code'
 
-export type Flag = 'isLowPower' | 'isOnCallOff'
+const FLAGS = ['isLowPower', 'isStardateOff', 'isOnCallOff', 'isConfabOn'] as const
+export type Flag = (typeof FLAGS)[number]
 
-const flags: Record<Flag, boolean> = { isLowPower: false, isOnCallOff: false }
+// The calendar is read only once the person asks: NEXT CONFAB starts off.
+const flags: Record<Flag, boolean> = { isLowPower: false, isStardateOff: false, isOnCallOff: false, isConfabOn: false }
 
 export function flag(name: Flag): boolean {
   return flags[name]
 }
 
 export async function loadFlags($: EngineInterface): Promise<void> {
-  const [isLowPower, isOnCallOff] = await Promise.all([$.store.get('isLowPower'), $.store.get('isOnCallOff')])
-  flags.isLowPower = isLowPower === true
-  flags.isOnCallOff = isOnCallOff === true
+  const kept = await Promise.all(FLAGS.map(name => $.store.get(name)))
+  FLAGS.forEach((name, i) => (flags[name] = kept[i] === true))
 }
 
 export async function setFlag($: EngineInterface, name: Flag, value: boolean): Promise<void> {

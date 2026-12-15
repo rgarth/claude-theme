@@ -6,10 +6,11 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { MAX_CLOCKS, formatClocks, moveClock, parseClocks, timeIn } from './clocks'
 import type { Clock } from './clocks'
+import { flag, setFlag } from './flags'
 
 type On = Parameters<Register>[0]
 
-export const STAR_DATE_COMMAND = { name: 'star-date', description: 'Add, remove and reorder the world clocks' }
+export const STAR_DATE_COMMAND = { name: 'star-date', description: 'Add, remove and reorder the world clocks; "/star-date off" hides the STARDATE block, "/star-date on" brings it back' }
 
 const PANE = 'bridge-clocks'
 let clocks: readonly Clock[] = []
@@ -17,6 +18,11 @@ let notice = '' // the pane's last word: a bad zone, or a full list
 
 export function currentClocks(): readonly Clock[] {
   return clocks
+}
+
+// The clocks the backdrop draws, or null when the STARDATE block is switched off.
+export function clocksPanel(): readonly Clock[] | null {
+  return flag('isStardateOff') ? null : clocks
 }
 
 export async function loadClocks($: EngineInterface, defaults: readonly Clock[]): Promise<void> {
@@ -44,14 +50,20 @@ async function addClock($: EngineInterface, text: string): Promise<void> {
   await setClocks($, [...clocks, ...found.slice(0, room)], problems.join('; '))
 }
 
-async function openPane($: EngineInterface): Promise<void> {
+export async function openClocksPane($: EngineInterface): Promise<void> {
   notice = ''
   await $.ui.open({ id: PANE, title: 'Clocks', focus: true, closeOnEscape: true })
 }
 
 export function registerClocksPane(on: On, defaults: readonly Clock[]): void {
-  on('command.run', { command: 'star-date' }, async $ => {
-    await openPane($)
+  // /star-date [on|off]: open the pane, or switch the STARDATE block.
+  on('command.run', { command: 'star-date' }, async ($, e) => {
+    const action = e.args.trim().toLowerCase()
+    if (action === 'off' || action === 'on') {
+      await setFlag($, 'isStardateOff', action === 'off')
+      return { text: action === 'off' ? 'STARDATE off. "/star-date on" brings it back.' : 'STARDATE on.' }
+    }
+    await openClocksPane($)
     return { text: 'Clocks pane opened.' }
   })
 

@@ -35,7 +35,8 @@ export async function connectByName($: EngineInterface, server: string): Promise
   const connectors = listed.filter(s => s.kind === 'connector' && s.id)
   const named = connectors.filter(s => s.name?.trim().toLowerCase() === name.toLowerCase())
   const found = named[0]
-  if (found?.id === undefined) return unlisted(`lists ${connectors.length ? connectors.map(s => s.name).join(', ') : 'none'}`)
+  // None at all is a session whose connectors haven't joined yet, not a wrong name.
+  if (found?.id === undefined) return unlisted(connectors.length ? `lists ${connectors.map(s => s.name).join(', ')}` : "lists no connectors yet: they join a little after a session opens")
 
   const refused = (reason: 'auth' | 'disabled' | 'failed', why: string): Link => ({
     isConnected: false,
@@ -48,4 +49,22 @@ export async function connectByName($: EngineInterface, server: string): Promise
   if (found.status === 'needs_auth') return refused('auth', 'needs you to sign in again, in the connector settings')
   if (found.status === 'disabled') return refused('disabled', 'is switched off for this session; switch it on from the + menu')
   return refused('failed', `hasn't connected yet (${found.status ?? 'no status'})`) // may still be joining
+}
+
+// A server joins the session a moment after it starts, and until it has the
+// engine doesn't list it. A lookup gives it this long: at session start, and
+// within the 10 seconds a command has to answer in.
+export const PATIENCE = { sessionStart: 4 * 60_000, command: 5_000 }
+const ASK_AGAIN_EVERY = 1_000
+
+// How the server's connection stands, asked again while it may still be
+// joining the session and `patience` ms haven't passed. Signed out or switched
+// off is an answer already.
+export async function connectionTo($: EngineInterface, server: string, patience: number): Promise<Link> {
+  for (let waited = 0; ; waited += ASK_AGAIN_EVERY) {
+    const link = await connectByName($, server)
+    const mayStillJoin = !link.isConnected && (link.reason === 'unlisted' || link.reason === 'failed')
+    if (!mayStillJoin || waited >= patience) return link
+    await $.clock.sleep(ASK_AGAIN_EVERY)
+  }
 }

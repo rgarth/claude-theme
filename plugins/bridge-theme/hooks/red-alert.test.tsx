@@ -38,6 +38,19 @@ test('RED ALERT on the rail turns the console red, sounds the klaxon, and stands
   }
 })
 
+// The hover styles themselves are the surface's to apply and aren't shown to a
+// test; what is checked is that each control sits in its own hover scope, drawn.
+test('each control on the rail has its own hover scope around it, and no border to make it taller', async ($, on) => {
+  stubEngine(on)
+  const rail = await $.ui.mount({ ...RAIL, surface: 'desktop' })
+  for (const key of ['red-alert', 'power', 'ops']) {
+    const box = await rail.find({ type: 'Box', key: `lit-${key}` })
+    expect(box?.props).toEqual({ key: `lit-${key}`, paddingX: 1 })
+    expect(box?.text).toBe((await rail.find({ type: 'Button', key }))?.text) // the control is what it holds
+  }
+  await rail.unmount()
+})
+
 test('/red-alert toggles silently, like the button', async ($, on) => {
   const { looks } = stubEngine(on)
 

@@ -7,6 +7,9 @@
 //   flags.ts        low power and the on-call switch, kept between sessions
 //   clocks-pane.tsx the world clocks and /star-date
 //   crew.ts         the PagerDuty ON CALL block and /bridge-crew
+//   confab.ts       the Google Calendar NEXT CONFAB block and /next-confab
+//   ops.tsx         the OPS panel: every switch in one place, and /bridge-ops
+//   lit.ts          how a control on the rail lights under the pointer
 
 import type { Register } from 'claude-code'
 
@@ -14,10 +17,13 @@ import { RED_ALERT_COMMAND, isRedAlert, registerRedAlert, setRedAlert } from './
 import { backdropAt } from './backdrop'
 import { BAND_HEIGHT, band } from './band'
 import { DEFAULT_CLOCKS, parseClocks } from './clocks'
-import { STAR_DATE_COMMAND, currentClocks, loadClocks, registerClocksPane } from './clocks-pane'
-import { CREW_COMMAND, crewConfig, onCallPanel, registerCrew, startCrew } from './crew'
+import { STAR_DATE_COMMAND, clocksPanel, loadClocks, registerClocksPane } from './clocks-pane'
+import { CONFAB_COMMAND, confabPanel, registerConfab, startConfab } from './confab'
+import { CREW_COMMAND, crewConfig, escalationLinks, onCallPanel, registerCrew, startCrew } from './crew'
 import { flag, loadFlags, setFlag } from './flags'
+import { LIT_TEXT, litBox } from './lit'
 import { applyLook, unpaintedWarning } from './looks'
+import { OPS_COMMAND, openOps, registerOps } from './ops'
 import { PALETTES } from './scene'
 
 const LOW_POWER_COMMAND = { name: 'lowpower', description: 'Switch the bridge backdrop between warp (animated) and impulse (frozen, low power)' }
@@ -25,7 +31,7 @@ const LOW_POWER_COMMAND = { name: 'lowpower', description: 'Switch the bridge ba
 // Each feature's slash command, defined beside its handler in the feature's
 // own module. Handlers match on the name written out, so `claude plugin
 // validate` can see them; commands.test.ts checks every listed command answers.
-export const COMMANDS = [RED_ALERT_COMMAND, LOW_POWER_COMMAND, STAR_DATE_COMMAND, CREW_COMMAND]
+export const COMMANDS = [OPS_COMMAND, RED_ALERT_COMMAND, LOW_POWER_COMMAND, STAR_DATE_COMMAND, CONFAB_COMMAND, CREW_COMMAND]
 
 export const register: Register = (on, options) => {
   const option = (key: string, fallback = '') => {
@@ -33,6 +39,7 @@ export const register: Register = (on, options) => {
     return typeof v === 'string' && v.trim() ? v.trim() : fallback
   }
   const pd = crewConfig(option)
+  const calendar = option('calendarServer')
   const defaultClocks = parseClocks(option('clocks', DEFAULT_CLOCKS))
 
   on('session.start', async ($, e, next) => {
@@ -50,13 +57,16 @@ export const register: Register = (on, options) => {
     })
 
     await Promise.all(COMMANDS.map(command => $.command.register(command)))
+    startConfab($, calendar)
     if (pd !== null) startCrew($, pd)
     return next(e)
   })
 
   registerRedAlert(on)
   registerClocksPane(on, defaultClocks.clocks)
+  registerConfab(on, calendar)
   registerCrew(on, pd)
+  registerOps(on, { pd, calendar })
 
   on('command.run', { command: 'lowpower' }, async $ => {
     const isLowPower = !flag('isLowPower')
@@ -64,26 +74,52 @@ export const register: Register = (on, options) => {
     return { text: isLowPower ? 'Impulse power: backdrop animations frozen.' : 'Warp power: backdrop animations running.' }
   })
 
-  // The rail above the message box, with the red alert and power toggles at its end.
+  // The rail above the message box: the ship's number and a line across the
+  // whole width as its top border, then a row of controls under it, from the left:
+  // the red alert and power toggles, the OPS panel's button, then any open
+  // escalations as links to PagerDuty. Each lights under the pointer (lit.ts), which
+  // is how it says it can be pressed.
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
     if ((e.surface !== 'desktop' && e.surface !== 'mobile') || e.props.hasSurvey) return next(e)
-    const { Box, Button, Svg, Text } = $.ui.resolve(e)
+    const { Box, Button, Link, Svg, Text } = $.ui.resolve(e)
     const isRed = isRedAlert()
     const isLowPower = flag('isLowPower')
     const palette = isRed ? PALETTES.red : PALETTES.pastel
     return (
-      <Box flexDirection="row" alignItems="center">
-        <Text color={palette.o} weight="bold">NCC-1701 </Text>
-        <Box flexGrow={1}>
-          <Svg source={band(palette.o)} alt="A console rail fading out to the right" height={BAND_HEIGHT} />
+      <Box flexDirection="column">
+        <Box flexDirection="row" alignItems="center">
+          <Text color={palette.o} weight="bold">NCC-1701 </Text>
+          <Box flexGrow={1}>
+            <Svg source={band(palette.o)} alt="A console rail across the top, fading out at its right end" height={BAND_HEIGHT} />
+          </Box>
         </Box>
-        <Button key="red-alert" plain dimColor={!isRed} onPress={() => setRedAlert($, !isRed)}>
-          {isRed ? '▲ STAND DOWN' : '▲ RED ALERT'}
-        </Button>
-        <Text> </Text>
-        <Button key="power" plain dimColor={!isLowPower} onPress={() => setFlag($, 'isLowPower', !isLowPower)}>
-          {isLowPower ? '◐ IMPULSE' : '● WARP'}
-        </Button>
+        <Box flexDirection="row" alignItems="center">
+          <Box {...litBox('red-alert')}>
+            <Button key="red-alert" plain dimColor={!isRed} hover={LIT_TEXT} onPress={() => setRedAlert($, !isRed)}>
+              {isRed ? '▲ STAND DOWN' : '▲ RED ALERT'}
+            </Button>
+          </Box>
+          <Box {...litBox('power')}>
+            <Button key="power" plain dimColor={!isLowPower} hover={LIT_TEXT} onPress={() => setFlag($, 'isLowPower', !isLowPower)}>
+              {isLowPower ? '◐ IMPULSE' : '● WARP'}
+            </Button>
+          </Box>
+          <Box {...litBox('ops')}>
+            <Button key="ops" plain hover={LIT_TEXT} onPress={() => openOps($)}>
+              ≡ OPS
+            </Button>
+          </Box>
+          {escalationLinks(pd).map((esc, i) => {
+            const color = { new: palette.co, ack: palette.pe, more: palette.pw }[esc.kind]
+            return (
+              <Box {...litBox(`esc-${i}`, color)}>
+                <Text color={color} weight="bold" hover={LIT_TEXT}>
+                  <Link href={esc.href} label={esc.label} />
+                </Text>
+              </Box>
+            )
+          })}
+        </Box>
       </Box>
     )
   })
@@ -91,12 +127,14 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
     if (e.surface !== 'desktop' && e.surface !== 'mobile') return next(e)
     const { Svg } = $.ui.resolve(e)
-    const source = backdropAt(await $.clock.now(), {
-      clocks: currentClocks(),
+    const now = await $.clock.now()
+    const source = backdropAt(now, {
+      clocks: clocksPanel(),
+      confab: confabPanel(now),
       onCall: onCallPanel(pd),
       isLowPower: flag('isLowPower'),
       isRedAlert: isRedAlert(),
     })
-    return <Svg source={source} alt="Pitch-black console with flat pastel rails, world clocks, on-call status and a minute dial" isInteractive />
+    return <Svg source={source} alt="Pitch-black console with flat pastel rails, world clocks, the next meeting, on-call status and a minute dial" isInteractive />
   })
 }

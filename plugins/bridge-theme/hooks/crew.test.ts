@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { rotaReply, stubEngine, toolReply } from './test-engine'
+import { SITE, rotaReply, stubEngine, toolReply } from './test-engine'
 
 const OPTIONS = { primarySchedule: 'PRIMARY', secondarySchedule: 'SECONDARY' }
 const SERVER = 'claude.ai PagerDuty' // plugin.json's default
@@ -15,8 +15,16 @@ const rota = (args: Record<string, unknown>) => {
   return { value: rotaReply([NAMES[schedule] ?? '', '2026-11-24T10:00:00Z', '2026-11-24T17:00:00Z']) }
 }
 const incidents = (...numbers: number[]) => ({
-  value: toolReply({ response: numbers.map(n => ({ incident_number: n, status: 'triggered', service: { summary: 'Warp core' } })) }),
+  value: toolReply({
+    response: numbers.map(n => ({ id: `Q${n}`, incident_number: n, status: n % 2 ? 'triggered' : 'acknowledged', service: { summary: 'Warp core' } })),
+  }),
 })
+const RAIL = {
+  plugin: 'bridge-theme',
+  component: 'AbovePrompt',
+  surface: 'desktop',
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 3, bodyColumns: 80, scroll: { offset: 0, bodyRows: 3 }, view: {} },
+} as const
 // The command's 7-second limit never runs out; shorter waits pass at once.
 const waitsPassAtOnce = (_: unknown, e: { ms: number }) => (e.ms >= 7_000 ? new Promise<never>(() => {}) : { value: undefined })
 
@@ -116,4 +124,36 @@ test('/bridge-crew says why at once when the server needs a sign-in, and looks n
   const { text } = await $.command.run(BRIDGE_CREW)
   expect(text).toBe("PagerDuty isn't connected. Run /mcp to sign in.")
   expect(lookups).toBe(0)
+})
+
+test('each escalation the panel lists is a link to its PagerDuty page, on the rail and in /bridge-crew', { options: OPTIONS }, async ($, on) => {
+  stubEngine(on)
+  on('clock.sleep', waitsPassAtOnce)
+  on('mcp.connect', () => connected)
+  let open = [7, 8]
+  on('mcp.call', (_, e) => (e.tool === 'browse_schedules' ? rota(e.args) : incidents(...open)))
+
+  const { text } = await $.command.run(BRIDGE_CREW)
+  expect(text).toContain(`#7 WARP CORE (triggered) ${SITE}/incidents/Q7`)
+  expect(text).toContain(`#8 WARP CORE (acknowledged) ${SITE}/incidents/Q8`)
+  const rail = await $.ui.mount(RAIL)
+  const links = async () => (await rail.findAll({ type: 'Link' })).map(l => [l.text, l.props.href])
+  expect(await links()).toEqual([
+    ['ALERT #7', `${SITE}/incidents/Q7`],
+    ['ALERT #8', `${SITE}/incidents/Q8`],
+  ])
+
+  // More than three: two and a count, as on the panel, the count opening PagerDuty's list.
+  open = [1, 2, 3, 4, 5]
+  await $.command.run(BRIDGE_CREW)
+  expect(await links()).toEqual([
+    ['ALERT #1', `${SITE}/incidents/Q1`],
+    ['ALERT #2', `${SITE}/incidents/Q2`],
+    ['+3 MORE', `${SITE}/incidents`],
+  ])
+
+  open = []
+  await $.command.run(BRIDGE_CREW)
+  expect(await links()).toEqual([])
+  await rail.unmount()
 })

@@ -4,10 +4,13 @@
 //
 // Everything that changes at runtime is switched by the mod through two marked
 // spots on the root element, never by editing the drawing:
-//   class="bridge {{classes}}"  red-alert, low-power, no-oncall
+//   class="bridge {{classes}}"  red-alert, low-power, no-stardate, no-confab,
+//                               no-oncall
 //   style="{{vars}}"            --t (seconds, so animations keep time across
-//                               redraws) and --shift (room for extra clocks)
-// and two slots it fills with text: <!-- clocks --> and <!-- oncall -->.
+//                               redraws) and --confab-y, --oncall-y, --lower-y
+//                               (how far each block under the clocks moves)
+// and three slots it fills with text: <!-- clocks -->, <!-- confab --> and
+// <!-- oncall -->.
 const fs = require('fs')
 let s = 19910923
 const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296)
@@ -95,20 +98,24 @@ function railRight(y, h, items, isPill = false) {
 }
 
 // Right column, top to bottom, x measured from the window's right edge. The
-// mod draws the clock rows and the ON CALL block (clocks.ts, pagerduty.ts)
-// from LAYOUT, so both sides work from the same numbers.
+// mod draws the clock rows and the NEXT CONFAB and ON CALL blocks (clocks.ts,
+// calendar.ts, pagerduty.ts) from LAYOUT, so both sides work from the same numbers.
+const CLOCK_TOP = 66, CLOCK_ROW = 26, CLOCKS_FIT = 4
 const LAYOUT = {
   colLeft: -196, // labels start here
   colRight: -14, // values end here
-  clockTop: 66, // first clock row, below the STARDATE heading
-  clockRow: 26,
-  clocksFit: 4, // more or fewer shift what's below (--shift)
+  clockTop: CLOCK_TOP, // first clock row, below the STARDATE heading
+  clockRow: CLOCK_ROW,
+  clocksFit: CLOCKS_FIT, // more or fewer move what's below
+  stardateHeight: CLOCK_TOP + (CLOCKS_FIT - 1) * CLOCK_ROW + 42, // room for the STARDATE block with that many clocks, heading to the next heading
+  confabHeight: 100, // room for the NEXT CONFAB block, heading to the next heading
   onCallHeight: 232, // room for the ON CALL block, heading to the next heading
 }
 const RAIL_EDGE = -10 // the rails run flush to here
 const COL_MID = (LAYOUT.colLeft + RAIL_EDGE) / 2 // the dial's centre
 const CLOCK_LABEL = 150 // STARDATE heading; the mod fills in the clocks below it
-const ONCALL_LABEL = CLOCK_LABEL + LAYOUT.clockTop + (LAYOUT.clocksFit - 1) * LAYOUT.clockRow + 42 // ON CALL heading
+const CONFAB_LABEL = CLOCK_LABEL + LAYOUT.stardateHeight // NEXT CONFAB heading
+const ONCALL_LABEL = CONFAB_LABEL + LAYOUT.confabHeight // ON CALL heading
 const SENSOR_LABEL = ONCALL_LABEL + LAYOUT.onCallHeight, DIAL = SENSOR_LABEL + 82, CHART_BASE = DIAL + 48 + 44 + 124
 const FRAME_END = 75 // percent of the window's height where the left frame stops
 const midTop = top.end, midBottom = bot.end // px from top, px from bottom
@@ -124,11 +131,13 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" 
 @keyframes ra { 0%, 100% { opacity: 0; } 50% { opacity: 0.16; } }
 /* low power: every animation frozen where it stands */
 .low-power * { animation-play-state: paused !important; }
-/* with the ON CALL block off, the sensor array and graph move up into its place */
-.no-oncall .oncall { display: none; }
-/* --shift moves everything under the clocks when there are more or fewer than fit */
-.oncall, .lower { transform: translateY(var(--shift)); }
-.no-oncall .lower { transform: translateY(calc(var(--shift) - ${SENSOR_LABEL - ONCALL_LABEL}px)); }
+/* a block switched off is not drawn */
+.no-stardate .stardate, .no-confab .confab, .no-oncall .oncall { display: none; }
+/* and what is below moves up into its place, or down for more clocks than fit:
+   the mod works out how far for each block (backdrop.ts) */
+.confab { transform: translateY(var(--confab-y)); }
+.oncall { transform: translateY(var(--oncall-y)); }
+.lower { transform: translateY(var(--lower-y)); }
 .warp { transform-box: view-box; transform-origin: 800px 500px; opacity: 0; animation: warp ${ZOOM}s cubic-bezier(0.55, 0, 1, 1) infinite; }
 @keyframes warp { 0% { transform: scale(0.35); opacity: 0; } 15% { opacity: 0.75; } 80% { opacity: 0.75; } 100% { transform: scale(2.2); opacity: 0; } }
 text { font-family: 'Swiss 911 Ultra Compressed BT', 'Swiss911 UCm BT', 'Swiss 911 Ultra Compressed', 'DIN Condensed', 'Arial Narrow', sans-serif; font-stretch: condensed; font-size: 11px; letter-spacing: 1px; }
@@ -137,6 +146,7 @@ text { font-family: 'Swiss 911 Ultra Compressed BT', 'Swiss911 UCm BT', 'Swiss 9
 .date { fill: ${C.pe}; font-size: 26px; letter-spacing: 1px; text-anchor: end; }
 .who { fill: #ffffff; font-size: 20px; letter-spacing: 0.5px; text-anchor: end; }
 .until { fill: ${C.pw}; font-size: 13px; letter-spacing: 1px; text-anchor: end; }
+.topic { fill: ${C.pe}; font-size: 15px; letter-spacing: 0.5px; text-anchor: end; }
 .esc { font-size: 15px; letter-spacing: 0.5px; }
 .esc-new { fill: ${C.co}; } .esc-ack { fill: ${C.pe}; } .clear { fill: ${C.pw}; font-size: 16px; letter-spacing: 1px; text-anchor: end; }
 .bracket { fill: none; stroke: ${C.pw}; stroke-width: 1; }
@@ -174,13 +184,15 @@ ${label(-midBottom - G - 7, 'POWER')}
 ${label(Y + CH - 7, 'BRIDGE')}
 ${top.labels.map(([far, , w]) => label(far - 7, w)).join('')}
 <svg x="0" y="${FRAME_END / 2}%" width="1" height="1" overflow="visible">${label((midTop - midBottom - G) / 2 - 7, 'SYSTEMS')}</svg>
-<!-- right side: rails, clocks, on-call, sensor dial, bar graph -->
+<!-- right side: rails, clocks, next meeting, on-call, sensor dial, bar graph -->
 <svg x="100%" y="0" width="1" height="1" overflow="visible">
 ${railRight(Y, A, [[186, C.o]])}
 <rect x="${RAIL_EDGE - 186 - 240}" y="${Y}" width="241" height="${A}" fill="url(#railFade)"/>
 ${railRight(Y + A + 6, 22, [[124, C.l], [58, C.pe]], true)}
-<text class="sub" x="${LAYOUT.colRight}" y="${CLOCK_LABEL}" text-anchor="end">STARDATE</text>
-<g transform="translate(0 ${CLOCK_LABEL})"><!-- clocks --></g>
+<g class="stardate"><text class="sub" x="${LAYOUT.colRight}" y="${CLOCK_LABEL}" text-anchor="end">STARDATE</text>
+<g transform="translate(0 ${CLOCK_LABEL})"><!-- clocks --></g></g>
+<g class="confab"><text class="sub" x="${LAYOUT.colRight}" y="${CONFAB_LABEL}" text-anchor="end">NEXT CONFAB</text>
+<g transform="translate(0 ${CONFAB_LABEL})"><!-- confab --></g></g>
 <g class="oncall"><text class="sub" x="${LAYOUT.colRight}" y="${ONCALL_LABEL}" text-anchor="end">ON CALL</text>
 <g transform="translate(0 ${ONCALL_LABEL})"><!-- oncall --></g></g>
 <g class="lower">

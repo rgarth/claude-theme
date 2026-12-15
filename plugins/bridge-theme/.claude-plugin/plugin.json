@@ -1,6 +1,6 @@
 {
   "name": "bridge-theme",
-  "version": "0.12.3",
+  "version": "0.13.0",
   "description": "A sci-fi starship console theme: pitch black, flat pastel frames, a star-field you fly through, world clocks",
   "author": {
     "name": "Rob Garth"
@@ -12,6 +12,12 @@
       "title": "World clocks",
       "description": "Comma-separated time zones, each optionally labelled, e.g. \"Sydney=Australia/Sydney, Europe/London, UTC\". Up to 8.",
       "default": "Sydney=Australia/Sydney, Bangalore=Asia/Kolkata, San Francisco=America/Los_Angeles, UTC=UTC"
+    },
+    "calendarServer": {
+      "type": "string",
+      "title": "Google Calendar MCP server",
+      "description": "The name of your Google Calendar MCP server, as /mcp lists it, for the NEXT CONFAB block. Nothing is read until you type /next-confab on.",
+      "default": "claude.ai Google Calendar"
     },
     "pagerdutyServer": {
       "type": "string",

@@ -37,6 +37,11 @@ export function stubEngine(on: On) {
 // What an MCP tool answers with: one text block holding JSON.
 export const toolReply = (json: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(json) }], isError: false })
 
-// What PagerDuty's `browse_schedules` `get` answers: the schedule with its final rota.
+// What PagerDuty's `browse_schedules` `get` answers: the schedule, its page on
+// the account's site, and its final rota.
+export const SITE = 'https://starfleet.pagerduty.com'
 export const rotaReply = (...shifts: [name: string, start: string, end: string][]) =>
-  toolReply({ final_schedule: { rendered_schedule_entries: shifts.map(([summary, start, end]) => ({ user: { summary }, start, end })) } })
+  toolReply({
+    html_url: `${SITE}/schedules/PRI`,
+    final_schedule: { rendered_schedule_entries: shifts.map(([summary, start, end]) => ({ user: { summary }, start, end })) },
+  })
