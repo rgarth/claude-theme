@@ -34,3 +34,25 @@ test('on-call names survive the incident lookup finishing second', { options: OP
   expect(text).toContain('Secondary: GRACE H. until 17:00 UTC')
   expect(text).toContain('Open high-urgency escalations: 1')
 })
+
+test('/bridge-crew waits for a server that is still connecting', { options: OPTIONS }, async ($, on) => {
+  stubEngine(on)
+  // The 7-second limit never runs out; the 1-second waits between tries pass at once.
+  on('clock.sleep', (_, e) => (e.ms >= 7_000 ? new Promise(() => {}) : { value: undefined }))
+
+  let calls = 0
+  on('mcp.call', (_, e) => {
+    calls += 1
+    // The first round of three lookups finds no server yet. A test hook can't
+    // make $.mcp.call reject with the engine's own words, so they arrive as a
+    // tool error, which the mod reads the same way.
+    if (calls <= 3) return { value: { content: [{ type: 'text' as const, text: 'no connected MCP tool "x"' }], isError: true } }
+    if (e.tool === 'browse_schedules') return rota(String((e.args.request as { schedule_id?: string }).schedule_id))
+    return answer({ response: [] })
+  })
+
+  const typed = { command: 'bridge-crew', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as const
+  const { text } = await $.command.run(typed)
+  expect(text).toContain('Primary: ADA L. until 17:00 UTC')
+  expect(text).toContain('Open high-urgency escalations: 0')
+})

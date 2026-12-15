@@ -103,17 +103,28 @@ async function bridgeCrew($: EngineInterface, pd: PagerDutyConfig | null, args: 
   if (pd === null) return { text: 'The ON CALL panel needs PagerDuty schedule IDs: see "PagerDuty" in the bridge-theme README.' }
   if (flag('isOnCallOff')) return { text: 'The ON CALL panel is off. "/bridge-crew on" brings it back.' }
 
-  // A command must answer within 10 seconds: give the lookups 7, without
-  // retries, and if the server isn't connected yet leave them retrying.
-  await Promise.race([Promise.all(PARTS.map(part => read($, pd, part, false))), $.clock.sleep(7_000)])
-  const isConnecting = PARTS.some(part => {
-    const r = readings[part]
-    return r.status === 'failed' && isStillConnecting(r.message)
-  })
-  if (isConnecting) {
+  // A command must answer within 10 seconds: give the lookups 7. In a session's
+  // first seconds the server is still connecting, so ask again each second
+  // until it answers or the time is up.
+  const isConnecting = () =>
+    PARTS.some(part => {
+      const r = readings[part]
+      return r.status === 'failed' && isStillConnecting(r.message)
+    })
+  let isTimeUp = false
+  const ask = async () => {
+    for (;;) {
+      await Promise.all(PARTS.map(part => read($, pd, part, false)))
+      if (isTimeUp || !isConnecting()) return
+      await $.clock.sleep(1_000)
+    }
+  }
+  await Promise.race([ask(), $.clock.sleep(7_000)])
+  isTimeUp = true
+  if (isConnecting()) {
     for (const part of PARTS) void read($, pd, part)
     return {
-      text: `The "${pd.server}" MCP server isn't connected in this session. If you added it after this session started, start a new session; otherwise it may still be connecting, and the panel will keep trying for four minutes.`,
+      text: `The "${pd.server}" MCP server isn't connected in this session. If you added it after this session started, start a new session; otherwise it's still connecting, and the panel will keep trying for four minutes.`,
     }
   }
   return { text: report() }
