@@ -52,6 +52,8 @@ To turn it on:
 - **`incidentScope`** is `teams`, `all` or `assigned`.
 - **`pagerdutyServer`** is only needed if your PagerDuty server has another name. Set it to the name `/mcp` shows; the default is `claude.ai PagerDuty`.
 
+The desktop app lists a claude.ai connector under an ID that changes, not under its name. Leave the option as `claude.ai PagerDuty` (or `claude.ai` and whatever your connector is called): the theme asks the app for the connector of that name each time it looks, so the ID never goes in your settings.
+
 If you load the plugin from a folder, the key is `bridge-theme@inline`. On-call is checked every 15 minutes and incidents every 5.
 
 The panel needs read access to schedules and incidents only. The end of a shift is shown when it's within the next 24 hours.

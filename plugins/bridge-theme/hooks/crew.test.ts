@@ -60,6 +60,49 @@ test('/bridge-crew waits for a server that is still joining the session', { opti
   expect(text).toContain('Open high-urgency escalations: 0')
 })
 
+// The desktop app lists a claude.ai connector under an ID that changes, and says which in its own list.
+const appList = (...servers: { name: string; id?: string; kind: string; status: string }[]) => ({ value: toolReply({ servers }) })
+const UNLISTED = refused('unlisted', 'No server of that name.')
+
+test('in the desktop app the connector is found by name, under the ID it has now', { options: OPTIONS }, async ($, on) => {
+  stubEngine(on)
+  on('clock.sleep', waitsPassAtOnce)
+  on('mcp.connect', () => UNLISTED)
+  let id = 'id-before'
+  const asked: string[] = []
+  on('mcp.call', (_, e) => {
+    if (e.server === 'ccd_connectors') {
+      return appList(
+        { name: 'pagerduty', kind: 'plugin', status: 'connected' }, // another server of the name: not the connector
+        { name: 'PagerDuty', id, kind: 'connector', status: 'connected' },
+      )
+    }
+    asked.push(e.server)
+    return e.tool === 'browse_schedules' ? rota(e.args) : incidents()
+  })
+
+  expect((await $.command.run(BRIDGE_CREW)).text).toContain('Primary: ADA L. until 17:00 UTC')
+  id = 'id-after' // the app gave the connector a new ID
+  expect((await $.command.run(BRIDGE_CREW)).text).toContain('Primary: ADA L. until 17:00 UTC')
+  expect([...new Set(asked)]).toEqual(['id-before', 'id-after'])
+})
+
+test('in the desktop app a connector that is signed out says so, and nothing is looked up', { options: OPTIONS }, async ($, on) => {
+  stubEngine(on)
+  on('clock.sleep', () => new Promise<never>(() => {}))
+  on('mcp.connect', () => UNLISTED)
+  let lookups = 0
+  on('mcp.call', (_, e) => {
+    if (e.server === 'ccd_connectors') return appList({ name: 'PagerDuty', id: 'id-now', kind: 'connector', status: 'needs_auth' })
+    lookups += 1
+    return incidents()
+  })
+
+  const { text } = await $.command.run(BRIDGE_CREW)
+  expect(text).toBe('PagerDuty isn\'t connected. The claude.ai connector "PagerDuty" needs you to sign in again, in the connector settings.')
+  expect(lookups).toBe(0)
+})
+
 test('/bridge-crew says why at once when the server needs a sign-in, and looks nothing up', { options: OPTIONS }, async ($, on) => {
   stubEngine(on)
   on('clock.sleep', () => new Promise<never>(() => {})) // any wait would hang the test

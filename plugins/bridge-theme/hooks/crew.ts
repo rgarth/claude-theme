@@ -4,6 +4,7 @@
 
 import type { EngineInterface, Register } from 'claude-code'
 
+import { connectByName } from './connector'
 import { flag, setFlag } from './flags'
 import { ACQUIRING, fetchEscalations, fetchOnCall, onCallSvg } from './pagerduty'
 import type { OnCall, PagerDutyConfig, Readings } from './pagerduty'
@@ -59,7 +60,7 @@ async function fetchInto($: EngineInterface, pd: PagerDutyConfig, part: Part): P
 // off is an answer already.
 async function connectionTo($: EngineInterface, server: string, patience: number) {
   for (let waited = 0; ; waited += ASK_AGAIN_EVERY) {
-    const link = await $.mcp.connect(server)
+    const link = await connectByName($, server)
     const mayStillJoin = !link.isConnected && (link.reason === 'unlisted' || link.reason === 'failed')
     if (!mayStillJoin || waited >= patience) return link
     await $.clock.sleep(ASK_AGAIN_EVERY)
@@ -74,7 +75,7 @@ async function read($: EngineInterface, pd: PagerDutyConfig, parts: readonly Par
   await Promise.all(
     parts.map(async part => {
       try {
-        if (link.isConnected) await fetchInto($, pd, part)
+        if (link.isConnected) await fetchInto($, { ...pd, server: link.server }, part) // the name it runs under here
         else readings[part] = { status: 'offline', message: link.message }
       } catch (error) {
         readings[part] = { status: 'failed', message: String(error).slice(0, 300) }

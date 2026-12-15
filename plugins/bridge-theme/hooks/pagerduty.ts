@@ -35,7 +35,7 @@ type McpResult = { content?: readonly { type: string; text?: string }[]; isError
 type Call = (server: string, tool: string, args: Record<string, unknown>) => Promise<McpResult>
 
 // The JSON a tool call answered with, or a throw when it failed or isn't JSON.
-function jsonOf(result: McpResult): unknown {
+export function jsonOf(result: McpResult): unknown {
   const text = result.content?.find(c => c.type === 'text')?.text ?? ''
   if (result.isError) throw new Error(text.slice(0, 200) || 'the tool reported an error')
   try {
