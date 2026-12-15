@@ -75,7 +75,7 @@ export const register: Register = (on, options) => {
   })
 
   // The rail above the message box: the ship's number and a line across the
-  // whole width as its top border, then a row of controls under it, from the left:
+  // whole width as its top border, then a centred row of controls under it:
   // the red alert and power toggles, the OPS panel's button, then any open
   // escalations as links to PagerDuty. Each lights under the pointer (lit.ts), which
   // is how it says it can be pressed.
@@ -93,7 +93,7 @@ export const register: Register = (on, options) => {
             <Svg source={band(palette.o)} alt="A console rail across the top, fading out at its right end" height={BAND_HEIGHT} />
           </Box>
         </Box>
-        <Box flexDirection="row" alignItems="center">
+        <Box flexDirection="row" alignItems="center" justifyContent="center">
           <Box {...litBox('red-alert')}>
             <Button key="red-alert" plain dimColor={!isRed} hover={LIT_TEXT} onPress={() => setRedAlert($, !isRed)}>
               {isRed ? '▲ STAND DOWN' : '▲ RED ALERT'}
