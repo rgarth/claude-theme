@@ -16,6 +16,7 @@ import type { Register } from 'claude-code'
 import { RED_ALERT_COMMAND, isRedAlert, registerRedAlert, setRedAlert } from './alert'
 import { backdropAt } from './backdrop'
 import { BAND_HEIGHT, band } from './band'
+import { DELTA_SIZE, delta } from './delta'
 import { DEFAULT_CLOCKS, parseClocks } from './clocks'
 import { STAR_DATE_COMMAND, clocksPanel, loadClocks, registerClocksPane } from './clocks-pane'
 import { CONFAB_COMMAND, confabPanel, registerConfab, startConfab } from './confab'
@@ -75,9 +76,9 @@ export const register: Register = (on, options) => {
   })
 
   // The rail above the message box: the ship's number and a line across the
-  // whole width as its top border, then a centred row of controls under it:
-  // the red alert and power toggles, the OPS panel's button, then any open
-  // escalations as links to PagerDuty. Each lights under the pointer (lit.ts), which
+  // whole width as its top border, then a row split in two under it: on the
+  // left, any open escalations as links to PagerDuty; on the right, the red
+  // alert and power toggles and the OPS button, marked with the insignia. Each lights under the pointer (lit.ts), which
   // is how it says it can be pressed.
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
     if ((e.surface !== 'desktop' && e.surface !== 'mobile') || e.props.hasSurvey) return next(e)
@@ -93,32 +94,37 @@ export const register: Register = (on, options) => {
             <Svg source={band(palette.o)} alt="A console rail across the top, fading out at its right end" height={BAND_HEIGHT} />
           </Box>
         </Box>
-        <Box flexDirection="row" alignItems="center" justifyContent="center">
-          <Box {...litBox('red-alert')}>
-            <Button key="red-alert" plain dimColor={!isRed} hover={LIT_TEXT} onPress={() => setRedAlert($, !isRed)}>
-              {isRed ? '▲ STAND DOWN' : '▲ RED ALERT'}
-            </Button>
+        <Box flexDirection="row" alignItems="center">
+          <Box flexDirection="row" flexWrap="nowrap" overflow="hidden" alignItems="center" width="50%" flexShrink={1} justifyContent="flex-start">
+            {escalationLinks(pd).map((esc, i) => {
+              const color = { new: palette.co, ack: palette.pe, more: palette.pw }[esc.kind]
+              return (
+                <Box {...litBox(`esc-${i}`, color)} flexShrink={0}>
+                  <Text color={color} weight="bold" wrap="truncate-end" hover={LIT_TEXT}>
+                    <Link href={esc.href} label={esc.label} />
+                  </Text>
+                </Box>
+              )
+            })}
           </Box>
-          <Box {...litBox('power')}>
-            <Button key="power" plain dimColor={!isLowPower} hover={LIT_TEXT} onPress={() => setFlag($, 'isLowPower', !isLowPower)}>
-              {isLowPower ? '◐ IMPULSE' : '● WARP'}
-            </Button>
+          <Box flexDirection="row" alignItems="center" width="50%" flexShrink={1} justifyContent="flex-end">
+            <Box {...litBox('red-alert')}>
+              <Button key="red-alert" plain dimColor={!isRed} hover={LIT_TEXT} onPress={() => setRedAlert($, !isRed)}>
+                {isRed ? '▲ STAND DOWN' : '▲ RED ALERT'}
+              </Button>
+            </Box>
+            <Box {...litBox('power')}>
+              <Button key="power" plain dimColor={!isLowPower} hover={LIT_TEXT} onPress={() => setFlag($, 'isLowPower', !isLowPower)}>
+                {isLowPower ? '◐ IMPULSE' : '● WARP'}
+              </Button>
+            </Box>
+            <Box {...litBox('ops')}>
+              <Svg source={delta(palette.o)} alt="Insignia" width={DELTA_SIZE} height={DELTA_SIZE} />
+              <Button key="ops" plain hover={LIT_TEXT} onPress={() => openOps($)}>
+                {' OPS'}
+              </Button>
+            </Box>
           </Box>
-          <Box {...litBox('ops')}>
-            <Button key="ops" plain hover={LIT_TEXT} onPress={() => openOps($)}>
-              ≡ OPS
-            </Button>
-          </Box>
-          {escalationLinks(pd).map((esc, i) => {
-            const color = { new: palette.co, ack: palette.pe, more: palette.pw }[esc.kind]
-            return (
-              <Box {...litBox(`esc-${i}`, color)}>
-                <Text color={color} weight="bold" hover={LIT_TEXT}>
-                  <Link href={esc.href} label={esc.label} />
-                </Text>
-              </Box>
-            )
-          })}
         </Box>
       </Box>
     )
